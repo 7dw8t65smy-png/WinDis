@@ -34,3 +34,9 @@
 /assets/icons-macos27/
 .vs/
 .vscode/
+**/*-QA.txt
+**/*-audit.txt
+**/*-selftest.txt
+**/Finder-Labels-*.png
+**/*.draft502
+/Dist/

@@ -1,0 +1,22 @@
+﻿<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Slider">
+<Grid Height="22">
+    <Border Height="4" VerticalAlignment="Center" CornerRadius="3" Background="#42FFFFFF"/>
+    <Track x:Name="PART_Track">
+        <Track.DecreaseRepeatButton>
+            <RepeatButton Command="Slider.DecreaseLarge">
+                <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Height="4" Background="#FAFCFF" CornerRadius="3" VerticalAlignment="Center"/></ControlTemplate></RepeatButton.Template>
+            </RepeatButton>
+        </Track.DecreaseRepeatButton>
+        <Track.Thumb>
+            <Thumb>
+                <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Width="12" Height="12" Background="#F8FBFF" BorderBrush="#FAFCFF" BorderThickness="1" CornerRadius="10"/></ControlTemplate></Thumb.Template>
+            </Thumb>
+        </Track.Thumb>
+        <Track.IncreaseRepeatButton>
+            <RepeatButton Command="Slider.IncreaseLarge">
+                <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template>
+            </RepeatButton>
+        </Track.IncreaseRepeatButton>
+    </Track>
+</Grid>
+</ControlTemplate>
