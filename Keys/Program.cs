@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -42,8 +42,7 @@ namespace WinDis.Keys {
         static Process dock;
         static readonly Gesture gesture=new Gesture();
         static LowLevelKeyboardProc callback=HookProc;
-        static System.Windows.Forms.Timer timer;
-        static volatile bool launchPending;
+        static Control pump;
         static string launchPath;
         [STAThread] static int Main(string[] args) {
             if(Array.IndexOf(args,"--selftest")>=0)return SelfTest();
@@ -66,15 +65,18 @@ namespace WinDis.Keys {
                     // A dedicated message pump is essential for WH_KEYBOARD_LL.
                     hook=SetWindowsHookEx(WH_KEYBOARD_LL,callback,GetModuleHandle(null),0);
                     if(hook==IntPtr.Zero)return 5;
-                    timer=new System.Windows.Forms.Timer{Interval=20};
-                    timer.Tick+=delegate{
-                        if(!DockAlive()){Application.ExitThread();return;}
-                        if(launchPending){launchPending=false;TryLaunch();}
-                    };
-                    timer.Start();
-                    Application.Run();
+                    // Queue work on the message loop, outside the low-level hook. No idle timer.
+                    using(pump=new Control()) {
+                        var handle=pump.Handle;
+                        dock.Exited+=delegate{
+                            try{pump.BeginInvoke(new Action(Application.ExitThread));}
+                            catch(InvalidOperationException){}
+                        };
+                        dock.EnableRaisingEvents=true;
+                        if(DockAlive())Application.Run();
+                    }
                 }finally{
-                    if(timer!=null){timer.Stop();timer.Dispose();}
+
                     if(hook!=IntPtr.Zero){UnhookWindowsHookEx(hook);hook=IntPtr.Zero;}
                     if(dock!=null)dock.Dispose();
                     mutex.ReleaseMutex();
@@ -109,7 +111,7 @@ namespace WinDis.Keys {
                     // Replace its physical key-up only if the entire synthetic sequence was accepted.
                     INPUT[] events={Key(VK_MASK,0),Key(VK_MASK,KEYUP),Key((int)e.vkCode,KEYUP|EXTENDED)};
                     uint accepted=SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(INPUT)));
-                    if(accepted==(uint)events.Length) {launchPending=true;return new IntPtr(1);}
+                    if(accepted==(uint)events.Length) {pump.BeginInvoke(new Action(TryLaunch));return new IntPtr(1);}
                     // If UIPI or another error blocks SendInput, preserve the actual Win-up.
                     if(accepted==1)SendInput(1,new INPUT[]{Key(VK_MASK,KEYUP)},Marshal.SizeOf(typeof(INPUT)));
                 }

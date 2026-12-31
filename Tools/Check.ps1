@@ -7,6 +7,17 @@ $out=Join-Path $root 'QA'
 & (Join-Path $root 'Tools\SoundTheme.ps1') -Mode Check
 $tests=@(
  @('WinDis','--check'),
+ @('Keys\WinDis.Keys','--selftest'),
+ @('Guard\WinDis.TaskbarGuard','--selftest'),
+ @('Desktop\Icons\WinDis.DesktopGuard','--selftest'),
+ @('Desktop\Icons\WinDisDesktopIcons','--widgets-test'),
+ @('Desktop\Icons\WinDisDesktopIcons','--gesture-test'),
+ @('Launchpad\WinDis.Launchpad','--spotlight-test'),
+ @('Launchpad\WinDis.Launchpad','--overview-test'),
+ @('Finder\WinDisFinder','--preview-test'),
+ @('Finder\WinDisFinder','--tabs-test'),
+ @('Finder\WinDisFinder','--motion-test'),
+ @('Finder\WinDisFinder','--caption-test'),
  @('Desktop\WinDisTopBar',('--layout-selftest "' + $out + '\menubar.txt"')),
  @('Launchpad\WinDis.Launchpad','--ui-test --gallery'),
  @('Launchpad\WinDis.Launchpad','--motion-test'),

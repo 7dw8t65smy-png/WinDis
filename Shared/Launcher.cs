@@ -1,11 +1,11 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows.Forms;
 [assembly:AssemblyTitle("WinDis")]
 [assembly:AssemblyProduct("WinDis")]
-[assembly:AssemblyVersion("5.0.2.0")]
+[assembly:AssemblyVersion("5.4.0.0")]
 static class Launcher {
     static readonly string root=AppDomain.CurrentDomain.BaseDirectory;
     static bool Running(string path) {

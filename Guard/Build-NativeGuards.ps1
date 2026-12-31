@@ -1,4 +1,14 @@
-﻿$ErrorActionPreference='Stop'
+﻿param([string]$Zig)
+$ErrorActionPreference='Stop'
+if($Zig){
+    # Optional portable compiler, supplied explicitly. No installer or registry changes.
+    foreach($kind in 0,1){
+        $dest=if($kind){Join-Path $PSScriptRoot '..\Desktop\Icons\WinDis.DesktopGuard.exe'}else{Join-Path $PSScriptRoot 'WinDis.TaskbarGuard.exe'}
+        & $Zig c++ -std=c++17 -O2 -g0 -DNDEBUG "-DDESKTOP_GUARD=$kind" -target x86_64-windows-gnu -municode '-Wl,--subsystem,windows' "$PSScriptRoot\GuardNative.cpp" -luser32 -lshell32 -ladvapi32 -o $dest
+        if($LASTEXITCODE){throw "Native guard compilation failed ($kind)"}
+    }
+    return
+}
 $vswhere=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
 $install=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if(!$install){throw 'Visual Studio C++ Build Tools missing'}

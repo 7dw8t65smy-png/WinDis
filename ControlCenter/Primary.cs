@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -21,16 +21,17 @@ namespace WinDis.Controls {
    if(args.Contains("--tray-probe")){TrayApps.Probe();return;}
    if(args.Contains("--native-notifications")){Native.ShowNotifications();return;}
    if(args.Contains("--probe")){File.WriteAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"probe-next.txt"),"Volume="+Audio.Get()+"\r\nBrightness="+Display.Get()+"\r\nNetwork="+Network.Summary()+"\r\nDarkApps="+Personal.Value("AppsUseLightTheme",1));return;}
-   PanelLifetime life=null; bool qa=args.Contains("--snapshot")||args.Contains("--placement-probe"); bool isTray=args.Contains("--tray"); bool isSettings=args.Contains("--settings"); string mode=isTray?"tray":isSettings?"settings":args.Contains("--network-popup")?"network":args.Contains("--notifications")?"notifications":"control"; bool test=args.Contains("--panel-test")||args.Contains("--toggle-test"); if(!qa){life=new PanelLifetime(test?"Local\\WinDis.Panels.Fixture":"Local\\WinDis.Panels",mode);if(!life.Owner){life.Dispose();return;}} var app=new Application(){ShutdownMode=ShutdownMode.OnMainWindowClose};Ui.InstallTheme(app);
+   PanelLifetime life=null; bool qa=args.Contains("--snapshot")||args.Contains("--placement-probe"); bool isTray=args.Contains("--tray"); bool isSettings=args.Contains("--settings"); string mode=isTray?"tray":isSettings?"settings":args.Contains("--mixer")?"mixer":args.Contains("--network-popup")?"network":args.Contains("--notifications")?"notifications":"control"; bool test=args.Contains("--panel-test")||args.Contains("--toggle-test"); if(!qa){life=new PanelLifetime(test?"Local\\WinDis.Panels.Fixture":"Local\\WinDis.Panels",mode);if(!life.Owner){life.Dispose();return;}} var app=new Application(){ShutdownMode=ShutdownMode.OnMainWindowClose};Ui.InstallTheme(app);
    var cat=args.FirstOrDefault(x=>x.StartsWith("--category="));cat=cat==null?"appearance":cat.Substring(11);
-   Window w=args.Contains("--restore-dialog-preview")?(Window)new RestoreDialog(null):args.Contains("--exit-dialog-preview")?(Window)new ExitDialog(null,new TrayApps.App{Id="chatgpt",Name="ChatGPT"},3):args.Contains("--settings")? (Window)new SettingsWindow(cat) : args.Contains("--tray")?(Window)new TrayWindow():args.Contains("--network-popup")?(Window)new NetworkWindow():new QuickWindow(args.Contains("--notifications"));
+   MixerPane.Snapshot=qa;
+   Window w=args.Contains("--mixer")?(Window)new MixerWindow(qa,args.Contains("--outputs")):args.Contains("--restore-dialog-preview")?(Window)new RestoreDialog(null):args.Contains("--exit-dialog-preview")?(Window)new ExitDialog(null,new TrayApps.App{Id="chatgpt",Name="ChatGPT"},3):args.Contains("--settings")? (Window)new SettingsWindow(cat) : args.Contains("--tray")?(Window)new TrayWindow():args.Contains("--network-popup")?(Window)new NetworkWindow():new QuickWindow(args.Contains("--notifications"));
    if(!args.Contains("--snapshot"))CornerPlacement.Attach(w,anchor,args.Contains("--settings"),args.Contains("--placement-probe"));
    if(args.Contains("--snapshot")){
     w.WindowStartupLocation=WindowStartupLocation.Manual;w.Left=SystemParameters.WorkArea.Left+24;w.Top=SystemParameters.WorkArea.Top+24;
     w.ContentRendered+=delegate{
      var bmp=new RenderTargetBitmap((int)w.ActualWidth,(int)w.ActualHeight,96,96,PixelFormats.Pbgra32);bmp.Render(w);
      var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(bmp));
-     string name=args.Contains("--restore-dialog-preview")?"restore-dialog-preview.png":args.Contains("--network-popup")?"network-popup-preview.png":args.Contains("--exit-dialog-preview")?"exit-dialog-preview.png":args.Contains("--tray")?"tray-preview.png":args.Contains("--settings")?"settings-"+cat+"-preview.png":args.Contains("--notifications")?"notifications-next-preview.png":"controls-next-preview.png";
+     string name=args.Contains("--mixer")?(args.Contains("--outputs")?"outputs-preview.png":"mixer-preview.png"):args.Contains("--restore-dialog-preview")?"restore-dialog-preview.png":args.Contains("--network-popup")?"network-popup-preview.png":args.Contains("--exit-dialog-preview")?"exit-dialog-preview.png":args.Contains("--tray")?"tray-preview.png":args.Contains("--settings")?"settings-"+cat+"-preview.png":args.Contains("--notifications")?"notifications-next-preview.png":"controls-next-preview.png";
      using(var f=File.Create(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name)))enc.Save(f);w.Close();
     };
    }
@@ -215,14 +216,14 @@ namespace WinDis.Controls {
   }
  }
  sealed class StatusVisibility:System.Windows.Data.IValueConverter{public object Convert(object value,Type t,object p,System.Globalization.CultureInfo c){return String.IsNullOrEmpty(value as string)?Visibility.Collapsed:Visibility.Visible;}public object ConvertBack(object v,Type t,object p,System.Globalization.CultureInfo c){return System.Windows.Data.Binding.DoNothing;}}
- sealed class QuickWindow:Window {
+ sealed partial class QuickWindow:Window {
   readonly StackPanel root=new StackPanel();readonly TextBlock status=Ui.Text("",11,Ui.Muted);
   public QuickWindow(bool notifications){
    Ui.Basic(this);Title=notifications?"WinDis — Уведомления":"WinDis — Пункт управления";Width=notifications?366:338;SizeToContent=SizeToContent.Height;ShowInTaskbar=false;Topmost=true;WindowStartupLocation=WindowStartupLocation.Manual;
    Left=SystemParameters.WorkArea.Right-Width-18;Top=SystemParameters.WorkArea.Top+56;Content=root;
    if(notifications){
     var head=new Grid();var title=Ui.Text("Уведомления",19,Ui.Fore,true);title.Margin=new Thickness(2,0,38,0);head.Children.Add(title);head.Children.Add(Ui.Close(this));root.Children.Add(Ui.Module(head,new Thickness(12,9,10,9),16));
-    var box=new StackPanel();box.Children.Add(Ui.Row("notifications","Центр уведомлений","История Windows",34));var hint=Ui.Text("Просмотр настоящих уведомлений приложений.",12,Ui.Muted);hint.Margin=new Thickness(0,8,0,10);box.Children.Add(hint);box.Children.Add(Ui.TextButton("Открыть центр уведомлений",delegate{Close();Native.ShowNotifications();},Ui.B("#665F7898")));root.Children.Add(Ui.Module(box,new Thickness(12),20));root.Children.Add(Ui.Module(Ui.TextButton("Настроить уведомления",delegate{Settings("notifications");},Brushes.Transparent),new Thickness(4),16));
+    Agenda();
    }else{
     // Escape and outside clicks close the panel. Each module has its own rounded backdrop.
     var top=new Grid{Margin=new Thickness(0,0,0,9)};top.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});top.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
@@ -232,14 +233,7 @@ namespace WinDis.Controls {
     var bt=Pill("bluetooth","Bluetooth","Устройства",delegate{Settings("bluetooth");},true);bt.Margin=new Thickness(0);left.Children.Add(bt);
     top.Children.Add(left);
     var media=new Grid{Margin=new Thickness(0)};media.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});media.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-    var mediaTitle=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-    var music=Ui.Fluent(0xEC4F,21,Ui.Fore);var cover=new Border{CornerRadius=new CornerRadius(12),Width=42,Height=42,Background=Liquid.Paint("#44EAEBF4","#2B9397A9","#16F6F8FF"),Child=music,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(5,0,0,0)};mediaTitle.Children.Add(cover);
-    var mt=Ui.Text("Воспроизведение",13,Ui.Fore,true);mt.Margin=new Thickness(5,10,0,0);mediaTitle.Children.Add(mt);media.Children.Add(mediaTitle);
-    var playback=new System.Windows.Controls.Primitives.UniformGrid{Columns=3,Margin=new Thickness(0,5,0,0)};
-    playback.Children.Add(MediaButton(0xE892,0xB1,"Предыдущая композиция"));
-    playback.Children.Add(MediaButton(0xE768,0xB3,"Воспроизведение / пауза"));
-    playback.Children.Add(MediaButton(0xE893,0xB0,"Следующая композиция"));
-    Grid.SetRow(playback,1);media.Children.Add(playback);
+    MediaPanel(media);
     var mediaCard=Ui.Module(media,new Thickness(10,9,10,7),31);mediaCard.Margin=new Thickness(4,0,0,0);Grid.SetColumn(mediaCard,1);top.Children.Add(mediaCard);root.Children.Add(top);
     var shortcuts=new Grid{Margin=new Thickness(0,0,0,9)};shortcuts.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(76)});shortcuts.ColumnDefinitions.Add(new ColumnDefinition());shortcuts.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(76)});
     AddShortcut(shortcuts,0,"notifications","Уведомления",delegate{OpenMode("--notifications");});
@@ -247,7 +241,7 @@ namespace WinDis.Controls {
     AddShortcut(shortcuts,2,"settings","Система",delegate{Settings("appearance");});
     root.Children.Add(shortcuts);
     root.Children.Add(LevelPill("brightness","Дисплей",Display.Get(),Display.Set,delegate{Settings("display");}));
-    root.Children.Add(LevelPill("volume","Звук",Audio.Get(),Audio.Set,delegate{Settings("sound");}));
+    root.Children.Add(LevelPill("volume","Звук",Audio.Get(),Audio.Set,delegate{OpenMode("--mixer");}));
     var edit=Ui.TextButton("Системные настройки",delegate{Settings("appearance");},Brushes.Transparent);edit.Padding=new Thickness(12,5,12,5);var settings=Ui.Module(edit,new Thickness(1),19);settings.HorizontalAlignment=HorizontalAlignment.Center;root.Children.Add(settings);
    }
    status.Margin=new Thickness(5,2,0,0);var binding=new System.Windows.Data.Binding("Text"){Source=status,Converter=new StatusVisibility()};status.SetBinding(UIElement.VisibilityProperty,binding);var message=Ui.Module(status,new Thickness(8),14);message.SetBinding(UIElement.VisibilityProperty,binding);root.Children.Add(message);
@@ -261,7 +255,7 @@ namespace WinDis.Controls {
    row.Children.Add(circle);var words=new StackPanel{VerticalAlignment=VerticalAlignment.Center};var a=Ui.Text(title,13.5,Ui.Fore,true);words.Children.Add(a);words.Children.Add(Ui.Text(hint,12,Ui.Muted));Grid.SetColumn(words,1);row.Children.Add(words);
    var p=Ui.Btn(row,action,Brushes.Transparent,32,8);var border=Ui.Module(p,new Thickness(5),36);border.Margin=new Thickness(0,0,0,10);return border;
   }
-  Button MediaButton(int glyph,byte key,string label){var button=Ui.Btn(Ui.Fluent(glyph,19,Ui.Fore),delegate{MediaKey.Send(key);},Brushes.Transparent,15,6);button.ToolTip=label;return button;}
+  Button MediaButton(int glyph,byte key,string label){var button=Ui.Btn(Ui.Fluent(glyph,19,Ui.Fore),delegate{ControlPlayer(key);},Brushes.Transparent,15,6);button.ToolTip=label;return button;}
   void AddShortcut(Grid row,int col,string icon,string text,Action action){
    var stack=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
    var circle=new Border{Width=36,Height=36,CornerRadius=new CornerRadius(18),Background=col==1?Ui.B("#41FFFFFF"):Brushes.Transparent,HorizontalAlignment=HorizontalAlignment.Center,Child=Ui.Fluent(icon=="settings"?0xE713:icon=="control"?0xE708:0xEA8F,col==1?19:24,Ui.Fore)};
@@ -271,12 +265,24 @@ namespace WinDis.Controls {
   UIElement LevelPill(string icon,string title,int value,Func<int,bool> setter,Action detail){
    var panel=new StackPanel();
    var head=new Grid();head.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});head.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-   var label=Ui.Text(title,14,Ui.Fore,true);head.Children.Add(label);var val=Ui.Text(value<0?"Недоступно":value+"%",12,Ui.Muted);Grid.SetColumn(val,1);head.Children.Add(val);panel.Children.Add(head);
+   var label=Ui.Text(title,14,Ui.Fore,true);head.Children.Add(label);
+   var val=Ui.Text(value<0?"Недоступно":value+"%",12,Ui.Muted);
+   var actions=new StackPanel{Orientation=Orientation.Horizontal};
+   if(icon=="volume"){
+     var prompt=new StackPanel{Orientation=Orientation.Horizontal};
+     prompt.Children.Add(Ui.Text("Микшер",12,Ui.Accent,true));
+     var next=Ui.Fluent(0xE76C,10,Ui.Accent);next.Margin=new Thickness(4,1,0,0);prompt.Children.Add(next);
+     var mixer=Ui.Btn(prompt,detail,Ui.B("#263E93FF"),12,0);
+     mixer.Padding=new Thickness(10,4,8,4);mixer.Margin=new Thickness(0,0,11,0);
+     mixer.ToolTip="Выход и громкость для каждого приложения";
+     System.Windows.Automation.AutomationProperties.SetName(mixer,"Микшер приложений");actions.Children.Add(mixer);
+   }
+   actions.Children.Add(val);Grid.SetColumn(actions,1);head.Children.Add(actions);panel.Children.Add(head);
    if(value<0){
      panel.Children.Clear();var row=new DockPanel();
      var iconImage=Ui.Fluent(icon=="brightness"?0xE7F4:0xE767,20,Ui.Fore);iconImage.Margin=new Thickness(0,0,12,0);row.Children.Add(iconImage);
      var arrow=Ui.Fluent(0xE76C,13,Ui.Muted);DockPanel.SetDock(arrow,Dock.Right);row.Children.Add(arrow);
-     row.Children.Add(Ui.Text(icon=="brightness"?"Настройки дисплея":"Настройки звука",14,Ui.Fore,true));
+     row.Children.Add(Ui.Text(icon=="brightness"?"Настройки дисплея":"Микшер приложений",14,Ui.Fore,true));
      var b=Ui.Btn(row,detail,Brushes.Transparent,26,10);b.ToolTip=icon=="brightness"?"Монитор не поддерживает регулировку яркости через Windows":"Аудиоустройство недоступно";panel.Children.Add(b);
      return Ui.Module(panel,new Thickness(6,4,6,4),29);
    }
@@ -544,7 +550,7 @@ namespace WinDis.Controls {
     var icon=TrayApps.Icon(app,29);icon.Margin=new Thickness(0,0,9,0);grid.Children.Add(icon);
     var words=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)};
     words.Children.Add(Ui.Text(app.Name,14,Ui.Fore,true));
-    words.Children.Add(Ui.Text(app.Window!=IntPtr.Zero?"Окно доступно":"Работает в фоне",11,Ui.Muted));
+    words.Children.Add(Ui.Text((app.Window!=IntPtr.Zero?"Окно доступно":"Работает в фоне"),11,Ui.Muted));
     Grid.SetColumn(words,1);grid.Children.Add(words);
     var actions=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Orientation=Orientation.Horizontal}; if(app.Window!=IntPtr.Zero||TrayApps.CanLaunch(app)){
      var b=Ui.TextButton(app.Window!=IntPtr.Zero?"Показать":"Открыть",delegate{
@@ -580,12 +586,10 @@ namespace WinDis.Controls {
    new[]{"chatgpt","ChatGPT","chatgpt","ChatGPT"},
    new[]{"chrome","Google Chrome","chrome","chrome"},new[]{"edge","Microsoft Edge","edge","msedge"},
    new[]{"steam","Steam","steam","steam"},new[]{"epic","Epic Games","", "EpicGamesLauncher"},
-
    new[]{"telegram","Telegram","chat","Telegram"},new[]{"discord","Discord","","Discord"},
    new[]{"onedrive","OneDrive","","OneDrive"},new[]{"whatsapp","WhatsApp","","WhatsApp"},
    new[]{"spotify","Spotify","music","Spotify"},new[]{"wallpaper","Wallpaper Engine","","wallpaper64","wallpaper32"},
    new[]{"nvidia","NVIDIA Overlay","","NVIDIA Overlay"},new[]{"asus","ASUS DriverHub","","ASUS DriverHub"},
-   new[]{"blender","Blender","blender","blender"},
    new[]{"signal","Signal","","Signal"},new[]{"zoom","Zoom","","Zoom"},new[]{"teams","Microsoft Teams","","ms-teams","Teams"},
    new[]{"wireguard","WireGuard","","wireguard"},new[]{"proton","Proton VPN","","ProtonVPN","Proton VPN"},
    new[]{"tailscale","Tailscale","","tailscale-ipn","tailscale-ui"},new[]{"clash","Clash","","clash-verge","Clash for Windows"},
@@ -690,9 +694,9 @@ namespace WinDis.Controls {
     string script=System.IO.Path.Combine(Icons,"Set-DesktopMode.ps1");if(!File.Exists(script))return null;
     string runtime=SettingsAudit.Enabled?"verified-pwsh.exe":Runtime();if(String.IsNullOrEmpty(runtime))return null;return new Command{File=runtime,Args="-NoLogo -NoProfile -NonInteractive -File "+Quote(script)+" -Mode "+(action=="mode-windis"?"WinDis":"Windows"),Wait=true,Hidden=true};
    }
-   if(action=="align"||action=="grid"){
+   if(action=="align"||action=="grid"||action=="widgets"){
     if(state.Mode!="WinDis"||!state.Overlay||!File.Exists(OverlayExe))return null;
-    return new Command{File=OverlayExe,Args=action=="align"?"--align":"--toggle-grid",Wait=true,Hidden=true};
+    return new Command{File=OverlayExe,Args=action=="widgets"?"--widgets":action=="align"?"--align":"--toggle-grid",Wait=true,Hidden=true};
    }
    if(action=="explorer")return new Command{File="explorer.exe",Args="shell:MyComputerFolder"};
    if(action=="windows-settings")return new Command{File="ms-settings:",Args=""};
@@ -734,22 +738,23 @@ namespace WinDis.Controls {
   }
  }
 
- sealed class SettingsWindow:Window {
+ sealed partial class SettingsWindow:Window {
   readonly StackPanel sidebar=new StackPanel(),body=new StackPanel();
   readonly TextBlock notice=Ui.Text("",12,Ui.Muted);readonly TextBlock pageTitle=Ui.Text("",25,Ui.Fore,true);
   readonly Dictionary<string,Button> nav=new Dictionary<string,Button>();
-  readonly string[][] categories={new[]{"appearance","settings","Оформление"},new[]{"desktop","desktop","Рабочий стол"},new[]{"sound","volume","Звук"},new[]{"display","brightness","Дисплей"},new[]{"network","wifi","Сеть"},new[]{"bluetooth","bluetooth","Bluetooth"},new[]{"notifications","notifications","Уведомления"},new[]{"privacy","lock","Конфиденциальность"}};
+  readonly string[][] categories={new[]{"appearance","settings","Оформление"},new[]{"desktop","desktop","Рабочий стол"},new[]{"shell","desktop","Виджеты и Dock"},new[]{"sound","volume","Звук"},new[]{"display","brightness","Дисплей"},new[]{"network","wifi","Сеть"},new[]{"bluetooth","bluetooth","Bluetooth"},new[]{"notifications","notifications","Уведомления"},new[]{"privacy","lock","Конфиденциальность"}};
   public SettingsWindow(string category){
    Ui.Basic(this);Title="WinDis — Системные настройки";Width=Math.Min(910,SystemParameters.WorkArea.Width-36);Height=Math.Min(620,SystemParameters.WorkArea.Height-36);WindowStartupLocation=WindowStartupLocation.CenterScreen;ShowInTaskbar=true;
-   var layout=new Grid();layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(220)});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-   var left=new Border{Background=Liquid.Paint("#162E40","#1D2535","#252330"),CornerRadius=new CornerRadius(19),Margin=new Thickness(6),BorderThickness=new Thickness(1),BorderBrush=Liquid.Edge,Padding=new Thickness(10,12,8,10),Child=sidebar};layout.Children.Add(left);
-   sidebar.Children.Add(Ui.Row("brand","WinDis","Системные настройки",38));
-   var navHeader=Ui.Text("СИСТЕМА",10,Ui.Subtle,true);navHeader.Margin=new Thickness(10,25,0,10);sidebar.Children.Add(navHeader);
-   foreach(var data in categories){string key=data[0];var item=Ui.Btn(Ui.Row(data[1],data[2],null,25),delegate{Navigate(key);},Brushes.Transparent,10,8);item.Margin=new Thickness(0,0,0,3);nav.Add(key,item);sidebar.Children.Add(item);}
+   var layout=new Grid();layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(237)});layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+   BuildNavigation(layout);
+
+
+
    var main=new Grid{Margin=new Thickness(23,16,20,16)};main.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});main.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});main.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-   var header=new Grid{Margin=new Thickness(0,0,0,18)};header.Children.Add(pageTitle);header.Children.Add(Ui.Close(this));header.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){if(e.ButtonState==MouseButtonState.Pressed&&e.OriginalSource==pageTitle)try{DragMove();}catch{}};
-   main.Children.Add(header);var scroll=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};try{scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=(Style)System.Windows.Markup.XamlReader.Parse(File.ReadAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"TrayScrollbar.xaml")));}catch{}Grid.SetRow(scroll,1);main.Children.Add(scroll);notice.Margin=new Thickness(0,8,0,0);Grid.SetRow(notice,2);main.Children.Add(notice);
-   Grid.SetColumn(main,1);layout.Children.Add(main);Content=Ui.SettingsFrame(layout);Navigate(nav.ContainsKey(category)?category:"appearance");
+   var header=new Grid{Margin=new Thickness(0,0,0,16)};Header(header);
+   main.Children.Add(header);var scroll=pageScroll=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};try{scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=(Style)System.Windows.Markup.XamlReader.Parse(File.ReadAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"TrayScrollbar.xaml")));}catch{}Grid.SetRow(scroll,1);main.Children.Add(scroll);notice.Margin=new Thickness(0,8,0,0);Grid.SetRow(notice,2);main.Children.Add(notice);
+   Grid.SetColumn(main,1);layout.Children.Add(main);Content=Ui.SettingsFrame(layout);
+   Activated+=delegate{if(currentPage=="shell"&&IsLoaded&&!SettingsAudit.Enabled)Navigate("shell");};Navigate(nav.ContainsKey(category)?category:"appearance");
   }
   bool changingTheme;
   void AudioTheme(){
@@ -792,14 +797,14 @@ namespace WinDis.Controls {
    // Rebuild real desktop controls in the fixture Windows mode and assert they're truly disabled.
    go("desktop");var align=button("Выровнять значки");var grid=button("Привязка к сетке");test("Windows mode UI disables align/grid",align!=null&&grid!=null&&!align.IsEnabled&&!grid.IsEnabled);conditional++;
    click("Значки WinDis","-Mode WinDis");go("desktop");
-   click("Выровнять значки","--align");click("Привязка к сетке","--toggle-grid");
+   click("Выровнять значки","--align");click("Привязка к сетке","--toggle-grid");click("Изменить виджеты","--widgets");
    var menu=FindAll<Border>(body).Select(b=>b.ContextMenu).FirstOrDefault(m=>m!=null);
    if(menu!=null){foreach(var item in menu.Items.OfType<MenuItem>()){int n=SettingsAudit.Calls.Count;item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));test("context "+item.Header,SettingsAudit.Calls.Count>n);routed++;}}
    else test("desktop context menu exists",false);
    click("Мой компьютер","WinDisFinder.exe");click("Проводник Windows","shell:MyComputerFolder");click("Системные параметры Windows","ms-settings:");
    SettingsAudit.ConfirmRestore=false;int old=SettingsAudit.Calls.Count;var restore=button("Восстановить Windows");if(restore!=null)restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));test("restore cancellation launches nothing",SettingsAudit.Calls.Skip(old).All(x=>!x.Contains("Restore.vbs")));conditional++;
    SettingsAudit.ConfirmRestore=true;click("Восстановить Windows","Restore.vbs");
-   var wallpapers=FindAll<Button>(body).Where(x=>ButtonName(x).Contains("Применить обои")).ToList();for(int i=0;i<wallpapers.Count;i++){int n=SettingsAudit.Calls.Count;wallpapers[i].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));test("wallpaper "+i,SettingsAudit.Calls.Skip(n).Any(x=>x.StartsWith("wallpaper:")));routed++;}test("both wallpaper choices present",wallpapers.Count==2);
+   var wallpapers=FindAll<Button>(body).Where(x=>ButtonName(x).Contains("Применить обои")).ToList();for(int i=0;i<wallpapers.Count;i++){int n=SettingsAudit.Calls.Count;wallpapers[i].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));test("wallpaper "+i,SettingsAudit.Calls.Skip(n).Any(x=>x.StartsWith("wallpaper:")));routed++;}test("three wallpaper choices present",wallpapers.Count==3);
    click("Выбрать своё изображение","wallpaper:");click("Расширенные параметры рабочего стола","ms-settings:personalization-background");
    go("sound");var slider=FindAll<Slider>(body).FirstOrDefault();int volumeCount=SettingsAudit.Calls.Count;if(slider!=null)slider.Value=43;test("volume slider -> CoreAudio route",SettingsAudit.Calls.Skip(volumeCount).Contains("volume:43"));routed++;click("схему","windis-audio:");
    click("Выключить звук","mute:True");click("Включить звук","mute:False");click("Устройства ввода, вывода и микшер","ms-settings:sound");
@@ -809,6 +814,12 @@ namespace WinDis.Controls {
    go("bluetooth");click("Bluetooth и устройства","ms-settings:bluetooth");
    go("notifications");click("Открыть центр уведомлений","native:notifications");click("Не беспокоить и параметры уведомлений","ms-settings:notifications");
    go("privacy");click("Конфиденциальность Windows","ms-settings:privacy");click("Безопасность Windows","ms-settings:windowsdefender");
+   go("shell");click("Галерея виджетов","--widgets");
+   foreach(string item in new[]{"В работе","Spotify","YouTube","Telegram","ChatGPT","Микшер"})click(item,"--app-widgets "+(item=="В работе"?"activity":item=="Микшер"?"mixer":item.ToLowerInvariant()));
+   click("85%","dock:5=85");click("Всегда показывать Dock","dock:1=1");click("Увеличение под курсором","dock:3=0");
+   click("Светлая панель","dock:2=1");click("Уменьшить движение","dock:4=1");click("Активные углы","dock:6=0");
+   History(true);test("previous page",currentPage=="privacy");History(false);test("next page",currentPage=="shell");
+   find.Text="углы";test("search by keyword",nav["shell"].Visibility==Visibility.Visible&&nav.Values.Count(i=>i.Visibility==Visibility.Visible)==1);find.Clear();
    checks.Add("Routed control activations="+routed+"; navigation checks="+navCount+"; conditional checks="+conditional+"; no live writes");
    checks.AddRange(SettingsAudit.Calls.Select(x=>"ROUTE "+x));
    File.WriteAllLines(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"settings-routed-audit.txt"),checks.ToArray());return all?0:1;
@@ -819,10 +830,12 @@ namespace WinDis.Controls {
   }
   static string ButtonName(Button b){var tooltip=b.ToolTip as string;return (tooltip??"")+" "+String.Join(" ",FindAll<TextBlock>(b).Select(x=>x.Text));}
 
-  void Navigate(string key){
-   foreach(var n in nav)n.Value.Background=n.Key==key?Ui.B("#464F60"):Brushes.Transparent;
+  void Navigate(string key,bool history=false){
+   ChangeSection(key,history);
+   foreach(var n in nav)n.Value.Background=n.Key==key?Ui.B("#2579DA"):Brushes.Transparent;
    pageTitle.Text=key=="desktop"?"Рабочий стол и оболочка":categories.First(x=>x[0]==key)[2];body.Children.Clear();notice.Text="";
    switch(key){
+    case "shell":DockPage();break;
     case "appearance":
      Intro("Светлая или тёмная тема Windows и прозрачность системных элементов. WinDis сохраняет собственный тёмный стиль.");
      var options=new StackPanel();options.Children.Add(Toggle("Тёмная тема приложений","Меняет стандартный режим Windows-приложений.",Personal.Value("AppsUseLightTheme",1)==0,delegate(bool on){return Personal.Set("AppsUseLightTheme",on?0:1);}));
@@ -831,10 +844,10 @@ namespace WinDis.Controls {
      body.Children.Add(Ui.Card(options));NativeLink("Расширенные параметры персонализации","ms-settings:personalization");break;
     case "desktop":
      DesktopShell();Intro("Обои рабочего стола");
-     Wallpaper("WinDis-Wallpaper.png","WinDis — основной");Wallpaper("WinDis-Landscape.png","WinDis — пейзаж");
+     Wallpaper("WinDis-Night.png","WinDis — полночь");Wallpaper("WinDis-Wallpaper.png","WinDis — основной");Wallpaper("WinDis-Landscape.png","WinDis — пейзаж");
      body.Children.Add(Ui.TextButton("Выбрать своё изображение…",delegate{if(SettingsAudit.Enabled){SettingsAudit.Record("file-picker");ApplyWallpaper(SettingsAudit.WallpaperFixture());return;}var dialog=new OpenFileDialog{Filter="Изображения|*.png;*.jpg;*.jpeg;*.bmp",CheckFileExists=true};if(dialog.ShowDialog(this)==true)ApplyWallpaper(dialog.FileName);}));NativeLink("Расширенные параметры рабочего стола","ms-settings:personalization-background");break;
     case "sound":
-     Intro("Выход звука и системная громкость");body.Children.Add(Ui.Level("volume","Громкость",Audio.Get(),Audio.Set,notice,null));int mute=Audio.GetMute();if(mute>=0){var muteButton=Ui.TextButton(mute==1?"Включить звук":"Выключить звук",delegate{if(Audio.SetMute(mute==0)){Navigate("sound");notice.Text="Состояние звука обновлено.";}else notice.Text="Windows не подтвердила изменение.";});muteButton.Margin=new Thickness(0,0,0,10);body.Children.Add(muteButton);}AudioTheme();NativeLink("Устройства ввода, вывода и микшер","ms-settings:sound");break;
+     Intro("Выход звука и системная громкость");body.Children.Add(Ui.Level("volume","Громкость",Audio.Get(),Audio.Set,notice,null));int mute=Audio.GetMute();if(mute>=0){var muteButton=Ui.TextButton(mute==1?"Включить звук":"Выключить звук",delegate{if(Audio.SetMute(mute==0)){Navigate("sound");notice.Text="Состояние звука обновлено.";}else notice.Text="Windows не подтвердила изменение.";});muteButton.Margin=new Thickness(0,0,0,10);body.Children.Add(muteButton);}body.Children.Add(Ui.Card(new MixerPane(),20,new Thickness(12)));AudioTheme();NativeLink("Устройства ввода, вывода и микшер","ms-settings:sound");break;
     case "display":
      Intro("Подсветка экрана и подробные параметры монитора");body.Children.Add(Ui.Level("brightness","Яркость",Display.Get(),Display.Set,notice,null));NativeLink("Разрешение, масштаб и частота обновления","ms-settings:display");break;
     case "network":
@@ -865,6 +878,9 @@ namespace WinDis.Controls {
    var gridRow=new Grid();gridRow.ColumnDefinitions.Add(new ColumnDefinition());gridRow.ColumnDefinitions.Add(new ColumnDefinition());
    var align=Ui.TextButton("Выровнять значки",delegate{DoDesktop("align");});align.Margin=new Thickness(0,0,5,0);align.IsEnabled=allowed;align.Opacity=allowed?1:.45;gridRow.Children.Add(align);
    var toggle=Ui.TextButton((state.Grid.HasValue&&state.Grid.Value?"✓  ":"")+"Привязка к сетке",delegate{DoDesktop("grid");},state.Grid.HasValue&&state.Grid.Value?Ui.B("#3D638E"):Ui.B("#42454D"));toggle.IsEnabled=allowed&&state.Grid.HasValue;toggle.Opacity=toggle.IsEnabled?1:.45;toggle.Margin=new Thickness(5,0,0,0);Grid.SetColumn(toggle,1);gridRow.Children.Add(toggle);gridPanel.Children.Add(gridRow);
+   var widgets=Ui.TextButton("Изменить виджеты…",delegate{DoDesktop("widgets");});
+   widgets.IsEnabled=allowed;widgets.Opacity=allowed?1:.45;widgets.Margin=new Thickness(0,10,0,0);
+   gridPanel.Children.Add(widgets);
    var layout=Ui.Card(gridPanel);var menu=new ContextMenu{Background=Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(0),HasDropShadow=true};
    var m1=new MenuItem{Header="Выровнять значки",IsEnabled=allowed};m1.Click+=delegate{DoDesktop("align");};menu.Items.Add(m1);
    var m2=new MenuItem{Header="Привязка к сетке",IsEnabled=allowed&&state.Grid.HasValue,IsCheckable=true,IsChecked=state.Grid==true};m2.Click+=delegate{DoDesktop("grid");};menu.Items.Add(m2);
@@ -890,7 +906,7 @@ namespace WinDis.Controls {
      IsEnabled=true;Navigate("desktop");var after=DeskActions.Read();
      if(code!=0){notice.Text=code==-2?"Команда ещё выполняется; проверьте состояние повторно.":"Команда не подтверждена.";return;}
      if(key=="grid")notice.Text=after.Grid!=before.Grid?"Состояние сетки обновлено.":"Команда передана; изменение сетки ещё не подтверждено.";
-     else if(key=="align")notice.Text="Команда выравнивания передана рабочему столу WinDis.";
+     else if(key=="widgets")notice.Text="Галерея виджетов открыта.";else if(key=="align")notice.Text="Команда выравнивания передана рабочему столу WinDis.";
      else notice.Text="Режим: "+after.Mode+". "+(after.Overlay?"Рабочий стол WinDis запущен.":"Рабочий стол WinDis не запущен.");
     }));}catch{}
    });
@@ -908,13 +924,13 @@ namespace WinDis.Controls {
   }
 
   void Intro(string text){var t=Ui.Text(text,13,Ui.Muted);t.Margin=new Thickness(0,0,0,14);body.Children.Add(t);}
-  UIElement Toggle(string title,string subtitle,bool current,Func<bool,bool> apply){
+  UIElement Toggle(string title,string subtitle,bool current,Func<bool,bool> apply,bool dock=false){
    var grid=new Grid{Margin=new Thickness(0,0,0,16)};grid.ColumnDefinitions.Add(new ColumnDefinition());grid.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
    var left=new StackPanel{Margin=new Thickness(0,0,12,0)};left.Children.Add(Ui.Text(title,15,Ui.Fore,true));left.Children.Add(Ui.Text(subtitle,12,Ui.Muted));grid.Children.Add(left);
    var toggle=new Border{Width=46,Height=26,CornerRadius=new CornerRadius(13),Padding=new Thickness(3),VerticalAlignment=VerticalAlignment.Center};
    var knob=new Border{Width=20,Height=20,CornerRadius=new CornerRadius(10),Background=Ui.Fore};toggle.Child=knob;
    Action update=delegate{toggle.Background=current?Ui.B("#418DDF"):Ui.B("#5D6270");knob.HorizontalAlignment=current?HorizontalAlignment.Right:HorizontalAlignment.Left;};update();
-   var b=Ui.Btn(toggle,delegate{if(apply(!current)){current=!current;update();notice.Text="Параметр Windows сохранён."; }else notice.Text="Windows не подтвердила изменение." ;},Brushes.Transparent,13,0);b.ToolTip=title;b.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(b,1);grid.Children.Add(b);return grid;
+   var b=Ui.Btn(toggle,delegate{if(apply(!current)){current=!current;update();notice.Text=dock?"Настройки Dock сохранены.":"Параметр Windows сохранён."; }else notice.Text=dock?"Не удалось обновить Dock.":"Windows не подтвердила изменение." ;},Brushes.Transparent,13,0);b.ToolTip=title;b.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(b,1);grid.Children.Add(b);return grid;
   }
   void Wallpaper(string name,string title){
    string file=System.IO.Path.GetFullPath(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","Desktop",name));if(!File.Exists(file))return;
@@ -981,20 +997,6 @@ namespace WinDis.Controls {
                 }
             }catch{}return false;
         }
-    }
-    [ComImport,Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
-    [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDeviceEnumerator {
-        int EnumAudioEndpoints(int flow,int state,out IntPtr devs);
-        [PreserveSig] int GetDefaultAudioEndpoint(int flow,int role,out IMMDevice dev);
-        int GetDevice(string id,out IMMDevice dev);
-        int RegisterEndpointNotificationCallback(IntPtr callback);
-        int UnregisterEndpointNotificationCallback(IntPtr callback);
-    }
-    [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDevice {
-        [PreserveSig] int Activate(ref Guid iid,int ctx,IntPtr activation,[MarshalAs(UnmanagedType.IUnknown)]out object obj);
-        int OpenPropertyStore(int mode,out IntPtr store);int GetId(out IntPtr id);int GetState(out int state);
     }
     [ComImport,Guid("5CDF2C82-841E-4546-9722-0CF74078229A"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioEndpointVolume {

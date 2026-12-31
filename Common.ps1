@@ -18,6 +18,7 @@ $Paths=@{
  RestoreAction=(Join-Path $Root 'Restore-WinDis.ps1')
  StartupAction=(Join-Path $Root 'Start-WinDis.ps1')
  SoundTheme=(Join-Path $Root 'Tools\SoundTheme.ps1')
+ Removal=(Join-Path $Root 'Trash\WinDis.Remove.exe')
  Trash=(Join-Path $Root 'Trash\WinDis.Trash.exe')
 
 }
@@ -60,7 +61,7 @@ function Stop-WinDis {
 }
 function Start-WinDis {
  if(!(Test-Path -LiteralPath $StateFile)){throw 'Activate WinDis before starting the desktop.'}
- foreach($name in @('Dock','Finder','Control','Top','Guard','Launchpad','Keys','DesktopIcons','DesktopGuard')){ if(-not(Test-Path -LiteralPath $Paths[$name] -PathType Leaf)){throw "Missing $name"} }
+ foreach($name in @('Dock','Finder','Control','Top','Guard','Launchpad','Keys','DesktopIcons','DesktopGuard','Removal')){ if(-not(Test-Path -LiteralPath $Paths[$name] -PathType Leaf)){throw "Missing $name"} }
  $finder='--explorer="'+$Paths.Finder+'"'
  $control='--control="'+$Paths.Control+'"'
  if(-not(Get-Process -Name 'WinDis.Dock' -ErrorAction SilentlyContinue)){Start-Process -FilePath $Paths.Dock -ArgumentList "$finder $control" -WorkingDirectory (Split-Path $Paths.Dock) }
@@ -70,7 +71,7 @@ function Start-WinDis {
    if($null -eq $d){throw 'Dock process not found; taskbar not hidden.'}
    Start-Process -FilePath $Paths.Guard -ArgumentList "--dock-pid=$($d.Id)" -WindowStyle Hidden
  }
- if(-not(Get-Process -Name 'WinDis.Launchpad' -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $Paths.Launchpad})){
+ if((Test-Path -LiteralPath (Join-Path $Root 'Launchpad\keep-warm.flag')) -and -not(Get-Process -Name 'WinDis.Launchpad' -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $Paths.Launchpad})){
    $d=Get-Process -Name 'WinDis.Dock' -ErrorAction Stop | Where-Object {$_.Path -eq $Paths.Dock} | Select-Object -First 1
    if($null -ne $d){Start-Process -FilePath $Paths.Launchpad -ArgumentList "--resident --dock-pid $($d.Id)" -WorkingDirectory (Split-Path $Paths.Launchpad) -WindowStyle Hidden}
  }

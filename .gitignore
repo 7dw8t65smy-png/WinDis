@@ -40,3 +40,8 @@
 **/Finder-Labels-*.png
 **/*.draft502
 /Dist/
+/Keys/selftest.txt
+/Launchpad/keep-warm.flag
+/Dock/appearance.txt
+/Launchpad/QA.txt
+**/GuardNative.lib

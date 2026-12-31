@@ -1,15 +1,15 @@
-﻿#define UNICODE
+#define UNICODE
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
-#include <strsafe.h>
 #include <vector>
 #include <string>
 #include <algorithm>
 #include <cstdio>
 #include <cwchar>
 #include <cstring>
+#include <strsafe.h>
 
 #ifndef DESKTOP_GUARD
 #define DESKTOP_GUARD 0
@@ -45,7 +45,34 @@ namespace {
  HWND hiddenPrimary=nullptr;DWORD hiddenPid=0,hiddenThread=0;
  void RestoreFormerPrimary(){if(Desktop||fixtureMode||!hiddenPrimary)return;if(IsPrimaryTaskbar(hiddenPrimary))return;DWORD pid=0,thread=GetWindowThreadProcessId(hiddenPrimary,&pid);if(IsWindow(hiddenPrimary)&&pid==hiddenPid&&thread==hiddenThread&&Class(hiddenPrimary,L"Shell_TrayWnd")&&ExplorerWindow(hiddenPrimary)&&!IsWindowVisible(hiddenPrimary))ShowWindowAsync(hiddenPrimary,SW_SHOWNA);hiddenPrimary=nullptr;hiddenPid=hiddenThread=0;}
  void ChangeVisible(HWND h,bool show){if(!IsWindow(h)||((IsWindowVisible(h)!=FALSE)==show))return;if(fixtureMode){ShowWindow(h,show?SW_SHOWNA:SW_HIDE);return;}if(!Desktop&&!IsPrimaryTaskbar(h))return;if(!Desktop&&!show){DWORD pid=0,thread=GetWindowThreadProcessId(h,&pid);if(ShowWindowAsync(h,SW_HIDE)){hiddenPrimary=h;hiddenPid=pid;hiddenThread=thread;}}else{ShowWindowAsync(h,show?SW_SHOWNA:SW_HIDE);if(!Desktop&&hiddenPrimary==h){hiddenPrimary=nullptr;hiddenPid=hiddenThread=0;}}}
- void SetVisible(bool show,bool preference=true){if(show&&Desktop&&!preference)return;if(!Desktop)RestoreFormerPrimary();for(HWND h:Bars())ChangeVisible(h,show);}
+ // A cache hit can only skip a no-op. Every visibility change still goes
+ // through the complete Explorer, class and monitor checks in Bars().
+ struct HiddenSurface {
+   HWND window=nullptr;
+   DWORD process=0,thread=0;
+   ULONGLONG audit=0;
+   void Remember(HWND h){
+     window=h;thread=GetWindowThreadProcessId(h,&process);audit=GetTickCount64()+3500;
+   }
+   bool Unchanged()const{
+     if(!window||GetTickCount64()>=audit||IsWindowVisible(window))return false;
+     DWORD pid=0,tid=GetWindowThreadProcessId(window,&pid);
+     if(!pid||pid!=process||tid!=thread)return false;
+     if(!Desktop)return Class(window,L"Shell_TrayWnd")&&OnPrimaryMonitor(window);
+     HWND view=GetParent(window);
+     return Class(window,L"SysListView32")&&Class(view,L"SHELLDLL_DefView")&&
+            (Class(GetParent(view),L"Progman")||Class(GetParent(view),L"WorkerW"));
+   }
+ } hidden;
+ void SetVisible(bool show,bool preference=true){
+   if(show&&Desktop&&!preference)return;
+   if(!show&&!fixtureMode&&hidden.Unchanged())return;
+   hidden.window=nullptr;
+   if(!Desktop)RestoreFormerPrimary();
+   auto bars=Bars();
+   for(HWND h:bars)ChangeVisible(h,show);
+   if(!show&&!fixtureMode&&bars.size()==1)hidden.Remember(bars[0]);
+ }
  void Restore(){SetVisible(true,fixtureMode||!Desktop||NativeIconsPreference());}
  void Report(){auto v=Bars();size_t visible=0;for(HWND h:v)if(IsWindowVisible(h))visible++;SYSTEMTIME when;GetLocalTime(&when);FILE* file=nullptr;if(_wfopen_s(&file,base(Desktop?L"desktop-guard-status.txt":L"status.txt").c_str(),L"wb")==0){TIME_ZONE_INFORMATION tz{};DWORD mode=GetTimeZoneInformation(&tz);LONG offset=-(tz.Bias+(mode==TIME_ZONE_ID_DAYLIGHT?tz.DaylightBias:mode==TIME_ZONE_ID_STANDARD?tz.StandardBias:0));char sign=offset<0?'-':'+';int absMinutes=abs(offset);fprintf(file,"Found=%zu Visible=%zu At=%04d-%02d-%02dT%02d:%02d:%02d.%03d0000%c%02d:%02d",v.size(),visible,when.wYear,when.wMonth,when.wDay,when.wHour,when.wMinute,when.wSecond,when.wMilliseconds,sign,absMinutes/60,absMinutes%60);fclose(file);}}
  bool Signal(const wchar_t* name){Handle e(OpenEventW(EVENT_MODIFY_STATE,FALSE,name));return e.h&&SetEvent(e.h);}
@@ -61,7 +88,12 @@ namespace {
    if(!state.live||Desktop||fixtureMode||!state.stop||WaitForSingleObject(state.stop,0)==WAIT_OBJECT_0||GetTickCount64()<state.showUntil||object!=OBJID_WINDOW||child!=CHILDID_SELF||!win)return;
    if(IsPrimaryTaskbar(win)&&IsWindowVisible(win))ChangeVisible(win,false);
  }
- void RefreshHook(){HWND tray=FindWindowW(L"Shell_TrayWnd",nullptr);DWORD pid=0;if(tray&&IsPrimaryTaskbar(tray))GetWindowThreadProcessId(tray,&pid);if(pid==explorerPid)return;if(state.hook)UnhookWinEvent(state.hook);state.hook=nullptr;explorerPid=pid;if(pid)state.hook=SetWinEventHook(EVENT_OBJECT_SHOW,EVENT_OBJECT_SHOW,nullptr,Observer,pid,0,WINEVENT_OUTOFCONTEXT);}
+ void RefreshHook(){
+   HWND tray=FindWindowW(L"Shell_TrayWnd",nullptr);DWORD pid=0;
+   if(tray)GetWindowThreadProcessId(tray,&pid);
+   if(state.hook&&pid==explorerPid)return;
+   if(!tray||!IsPrimaryTaskbar(tray))pid=0;
+   if(pid==explorerPid&&!pid)return;if(state.hook)UnhookWinEvent(state.hook);state.hook=nullptr;explorerPid=pid;if(pid)state.hook=SetWinEventHook(EVENT_OBJECT_SHOW,EVENT_OBJECT_SHOW,nullptr,Observer,pid,0,WINEVENT_OUTOFCONTEXT);}
  // Same message-pump/periodic semantics without CLR/WinForms. Owner death and stop are immediate waits.
  template<typename Tick> void WaitLoop(HANDLE stop,HANDLE owner,HANDLE tray,DWORD period,Tick tick){
    HANDLE hs[3]{stop,owner,tray};DWORD n=tray?3:2;MSG msg{};PeekMessageW(&msg,nullptr,0,0,PM_NOREMOVE);
@@ -94,6 +126,10 @@ namespace {
    int ticks=0;Handle worker(CreateThread(nullptr,0,SignalThread,owner.h,0,nullptr));
    WaitLoop(stop.h,owner.h,Desktop?nullptr:tray.h,CheckMs,[&](bool){++ticks;SetVisible(false);});
    Restore();check(ticks>=2&&IsWindowVisible(fixtureWindow)!=0);if(!Desktop)check(IsWindowVisible(fixtureSecondary)==0);WaitForSingleObject(worker.h,1000);
+   HiddenSurface cached;
+   cached.Remember(fixtureWindow);
+   check(!cached.Unchanged()); // visible target can never be skipped
+   cached.audit=0;check(!cached.Unchanged());
    // Separate stop path and immediate tray signal.
    ResetEvent(owner.h);SetEvent(stop.h);ticks=0;WaitLoop(stop.h,owner.h,nullptr,CheckMs,[&](bool){++ticks;});check(ticks==0);ResetEvent(stop.h);
    if(!Desktop){SetEvent(tray.h);int trayTicks=0;Handle waiter(CreateThread(nullptr,0,SignalThread,stop.h,0,nullptr));WaitLoop(stop.h,owner.h,tray.h,CheckMs,[&](bool once){if(once){++trayTicks;SetVisible(true);}});check(trayTicks==1&&IsWindowVisible(fixtureWindow)!=0);WaitForSingleObject(waiter.h,1000);}

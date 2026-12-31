@@ -165,6 +165,132 @@ namespace WinDis.Finder
         {
             return new Result{Succeeded=false,Cancelled=cancelled,Message=message,TotalCount=total,CompletedCount=done,FailedSource=failed};
         }
+        // Use the Windows Shell, with a veto if a provider requests a permanent deletion.
+        // The vtable slots we don't call are kept in shobjidl_core.h order.
+        [ComImport, Guid("947AAB5F-0A5C-4C13-B4D6-4BF7836FC9F8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IFileOperation
+        {
+            void Advise(IProgress sink,out uint cookie);
+            void Unadvise(uint cookie);
+            void SetOperationFlags(uint flags);
+            void SetProgressMessage(); void SetProgressDialog(); void SetProperties();
+            void SetOwnerWindow(IntPtr owner);
+            void ApplyPropertiesToItem(); void ApplyPropertiesToItems();
+            void RenameItem(); void RenameItems(); void MoveItem(); void MoveItems();
+            void CopyItem(); void CopyItems();
+            void DeleteItem(IntPtr shellItem,IntPtr sink);
+            void DeleteItems(); void NewItem();
+            void PerformOperations();
+            void GetAnyOperationsAborted([MarshalAs(UnmanagedType.Bool)] out bool aborted);
+        }
+        [ComVisible(true), Guid("04B0F1A7-9490-44BC-96E1-4296A31252E2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface IProgress
+        {
+            void StartOperations(); void FinishOperations(int hr);
+            void PreRenameItem(uint flags,IntPtr item,IntPtr name);
+            void PostRenameItem(uint flags,IntPtr item,IntPtr name,int hr,IntPtr result);
+            void PreMoveItem(uint flags,IntPtr item,IntPtr folder,IntPtr name);
+            void PostMoveItem(uint flags,IntPtr item,IntPtr folder,IntPtr name,int hr,IntPtr result);
+            void PreCopyItem(uint flags,IntPtr item,IntPtr folder,IntPtr name);
+            void PostCopyItem(uint flags,IntPtr item,IntPtr folder,IntPtr name,int hr,IntPtr result);
+            [PreserveSig] int PreDeleteItem(uint flags,IntPtr item);
+            void PostDeleteItem(uint flags,IntPtr item,int hr,IntPtr result);
+            void PreNewItem(uint flags,IntPtr folder,IntPtr name);
+            void PostNewItem(uint flags,IntPtr folder,IntPtr name,IntPtr template,uint attrs,int hr,IntPtr result);
+            void UpdateProgress(uint total,uint completed);
+            void ResetTimer(); void PauseTimer(); void ResumeTimer();
+        }
+        [ComVisible(true),ClassInterface(ClassInterfaceType.None)]
+        public sealed class RecycleGuard:IProgress
+        {
+            public bool Blocked;
+            public int Completed, Error;
+            public void StartOperations(){} public void FinishOperations(int hr){if(hr<0)Error=hr;}
+            public void PreRenameItem(uint f,IntPtr i,IntPtr n){}
+            public void PostRenameItem(uint f,IntPtr i,IntPtr n,int hr,IntPtr r){}
+            public void PreMoveItem(uint f,IntPtr i,IntPtr d,IntPtr n){}
+            public void PostMoveItem(uint f,IntPtr i,IntPtr d,IntPtr n,int hr,IntPtr r){}
+            public void PreCopyItem(uint f,IntPtr i,IntPtr d,IntPtr n){}
+            public void PostCopyItem(uint f,IntPtr i,IntPtr d,IntPtr n,int hr,IntPtr r){}
+            public int PreDeleteItem(uint flags,IntPtr item)
+            {
+                const uint TSF_DELETE_RECYCLE_IF_POSSIBLE=0x80;
+                if((flags&TSF_DELETE_RECYCLE_IF_POSSIBLE)!=0)return 0;
+                Blocked=true;
+                return unchecked((int)0x800704C7); // ERROR_CANCELLED
+            }
+            public void PostDeleteItem(uint f,IntPtr i,int hr,IntPtr r)
+            {
+                if(hr<0)Error=hr;
+                else if(r!=IntPtr.Zero)Completed++;
+            }
+            public void PreNewItem(uint f,IntPtr d,IntPtr n){}
+            public void PostNewItem(uint f,IntPtr d,IntPtr n,IntPtr t,uint a,int hr,IntPtr r){}
+            public void UpdateProgress(uint n,uint m){}
+            public void ResetTimer(){} public void PauseTimer(){} public void ResumeTimer(){}
+        }
+        [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true,PreserveSig=false)]
+        static extern void SHCreateItemFromParsingName(string path,IntPtr context,ref Guid iid,out IntPtr item);
+
+        internal static Result Recycle(string directory,string[] paths,IntPtr owner)
+        {
+            var guard=new RecycleGuard();
+            int total=paths.Length;
+            IFileOperation shell=null;
+            uint cookie=0;
+            const string unavailable="Перемещение в корзину недоступно. Удаление без корзины отменено.";
+            try
+            {
+                if(total==0)throw new IOException("Сначала выберите файлы или папки.");
+                string folder=Canonical(directory);
+                if(folder.StartsWith(@"\\")||new DriveInfo(Path.GetPathRoot(folder)).DriveType!=DriveType.Fixed)
+                    throw new IOException("Для этого расположения корзина недоступна.");
+                CheckPath(folder,true);
+                var originals=new HashSet<string>(PathComparer);
+                foreach(string path in paths)
+                {
+                    string full=Canonical(path);
+                    if(!PathComparer.Equals(path,full)||!PathComparer.Equals(Path.GetDirectoryName(full),folder)||!originals.Add(full))
+                        throw new IOException("Выберите объекты в текущей папке.");
+                    var attrs=File.GetAttributes(full);
+                    if((attrs&(FileAttributes.System|FileAttributes.ReparsePoint))!=0)
+                        throw new IOException("Системный объект или ссылка. Перемещение отменено: "+Path.GetFileName(full));
+                }
+                shell=(IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("3AD05575-8857-4850-9277-11B85BDB8E09")));
+                const uint FOFX_RECYCLEONDELETE=0x80000,FOFX_ADDUNDORECORD=0x20000000,FOF_WANTNUKEWARNING=0x4000,FOF_NOCONFIRMATION=0x10;
+                shell.SetOperationFlags(FOFX_RECYCLEONDELETE|FOFX_ADDUNDORECORD|FOF_WANTNUKEWARNING|FOF_NOCONFIRMATION);
+                if(owner!=IntPtr.Zero)shell.SetOwnerWindow(owner);
+                shell.Advise(guard,out cookie);
+                Guid iid=new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE");
+                foreach(string path in paths)
+                {
+                    IntPtr item;
+                    SHCreateItemFromParsingName(path,IntPtr.Zero,ref iid,out item);
+                    try{shell.DeleteItem(item,IntPtr.Zero);}
+                    finally{Marshal.Release(item);}
+                }
+                shell.PerformOperations();
+                bool aborted;
+                shell.GetAnyOperationsAborted(out aborted);
+                if(guard.Blocked)return Fail(unavailable,total,guard.Completed,false,null);
+                if(guard.Error<0)Marshal.ThrowExceptionForHR(guard.Error);
+                if(aborted||guard.Completed!=total)
+                    return Fail("Перемещено в корзину: "+guard.Completed+" из "+total+". Операция прервана.",total,guard.Completed,aborted,null);
+                return new Result{Succeeded=true,Message="Перемещено в корзину: "+total,CompletedCount=total,TotalCount=total};
+            }
+            catch(Exception e)
+            {
+                return Fail(guard.Blocked?unavailable:e.Message,total,guard.Completed,false,null);
+            }
+            finally
+            {
+                if(shell!=null)
+                {
+                    if(cookie!=0)try{shell.Unadvise(cookie);}catch(COMException){}
+                    Marshal.ReleaseComObject(shell);
+                }
+            }
+        }
         public static Result Validate(IEnumerable<string> sources,string destinationDirectory,bool move)
         {
             string[] list;

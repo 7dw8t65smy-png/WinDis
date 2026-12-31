@@ -45,8 +45,24 @@ namespace WinDis.Trash {
     cached=cached??Asset("file");icons[key]=cached;return cached;
   }
   static DeletedItem Read(dynamic item,bool includeIcon=true){
-    string name=Str(Prop(item,"System.ItemNameDisplay"));if(String.IsNullOrEmpty(name))name=Str(item.Name);bool folder=false;try{folder=item.IsFolder;}catch{}
-    if(!folder){string ext=Str(Prop(item,"System.FileExtension"));if(!String.IsNullOrEmpty(ext)&&ext.StartsWith(".")&&!name.EndsWith(ext,StringComparison.OrdinalIgnoreCase))name+=ext;}
+    // The Shell exposes ZIP archives as navigable folders and may hide their extension.
+    string name=Str(Prop(item,"System.FileName"));
+    string ext=Str(Prop(item,"System.FileExtension"));
+    bool folder=false;
+    try{folder=item.IsFolder;}catch{}
+    if(folder){
+        string attrs=Str(Prop(item,"System.FileAttributes"));
+        uint bits;
+        if(UInt32.TryParse(attrs,out bits))folder=(bits&(uint)FileAttributes.Directory)!=0;
+        else if(attrs.Length>0&&attrs.All(c=>"RASHDTNOCILPEXU".Contains(Char.ToUpperInvariant(c))))
+            folder=attrs.IndexOf("D",StringComparison.OrdinalIgnoreCase)>=0;
+        else if(!String.IsNullOrEmpty(ext)&&ext.StartsWith("."))folder=false;
+    }
+    if(String.IsNullOrEmpty(name)){
+        name=Str(Prop(item,"System.ItemNameDisplay"));
+        if(String.IsNullOrEmpty(name))name=Str(item.Name);
+        if(!folder&&!String.IsNullOrEmpty(ext)&&ext.StartsWith(".")&&!name.EndsWith(ext,StringComparison.OrdinalIgnoreCase))name+=ext;
+    }
     var r=new DeletedItem{Name=name,Original=Str(Prop(item,"System.Recycle.DeletedFrom")),Id=Str(item.Path),Folder=folder,DeletedTime=Time(Prop(item,"System.Recycle.DateDeleted")),Bytes=Size(Prop(item,"System.Size"))};if(includeIcon)r.Icon=TypeIcon(r.Name,r.Folder);return r;
   }
   // Shell Recycle Bin virtual folder; no direct $Recycle.Bin enumeration or file content reads.
